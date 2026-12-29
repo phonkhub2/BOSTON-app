@@ -1,0 +1,6 @@
+{
+  "name": "Boston Phonk",
+  "description": "Phonk-inspired encrypted group chat app with invite codes, private password-protected rooms, voice notes, file sharing, live notifications, profile customization, and owner admin controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

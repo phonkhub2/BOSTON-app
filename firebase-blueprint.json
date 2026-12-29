@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Marks a verified owner/admin UID in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "label": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Use FieldValue.serverTimestamp()" }
+      },
+      "required": ["uid", "label", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public non-PII squad profile card shown in rooms, chats, and owner directory.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarPreset": { "type": "integer" },
+        "avatarThumbBase64": { "type": "string" },
+        "accentTheme": { "type": "string", "enum": ["CRIMSON", "VIOLET", "CYAN", "LIME", "AMBER"] },
+        "role": { "type": "string", "enum": ["OWNER", "MOD", "MEMBER"] },
+        "onlineStatus": { "type": "string" },
+        "inviteCodeUsed": { "type": "string" },
+        "banned": { "type": "boolean" },
+        "vaultReady": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "accentTheme", "role", "banned", "vaultReady", "createdAt", "updatedAt"]
+    },
+    "UserSecret": {
+      "title": "UserSecret",
+      "description": "Private credentials, email, and preferences accessible only to owner or self.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "darkMode": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "darkMode", "notificationsEnabled", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Owner-generated passkey code like BOSTON_1234 for gated onboarding.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "label": { "type": "string" },
+        "active": { "type": "boolean" },
+        "redeemedByUid": { "type": "string" },
+        "redeemedByName": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "label", "active", "redeemedByUid", "redeemedByName", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Public or private password-protected encrypted group chat room.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "privacy": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "creatorUid": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "roomKeySeed": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "participantNames": { "type": "array" },
+        "moderatorUids": { "type": "array" },
+        "bannedUids": { "type": "array" },
+        "announcement": { "type": "string" },
+        "slowModeSec": { "type": "integer" },
+        "lastMessagePreview": { "type": "string" },
+        "messageCount": { "type": "integer" },
+        "accentTheme": { "type": "string", "enum": ["CRIMSON", "VIOLET", "CYAN", "LIME", "AMBER"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "privacy", "creatorUid", "creatorName", "participantUids", "participantNames", "moderatorUids", "bannedUids", "accentTheme", "createdAt", "updatedAt"]
+    },
+    "EncryptedMessage": {
+      "title": "EncryptedMessage",
+      "description": "AES-256-GCM encrypted message supporting text, voice notes, images, and files.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "roomPrivacy": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["OWNER", "MOD", "MEMBER"] },
+        "senderAccent": { "type": "string" },
+        "msgType": { "type": "string", "enum": ["TEXT", "VOICE", "IMAGE", "FILE", "SYSTEM"] },
+        "cipherText": { "type": "string" },
+        "iv": { "type": "string" },
+        "cipherTag": { "type": "string" },
+        "mediaName": { "type": "string" },
+        "mediaMime": { "type": "string" },
+        "mediaSizeBytes": { "type": "integer" },
+        "voiceDurationMs": { "type": "integer" },
+        "waveformBars": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "roomPrivacy", "senderUid", "senderName", "senderRole", "msgType", "cipherText", "iv", "memberUids", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Real-time per-user alert notification.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "kind": { "type": "string", "enum": ["MESSAGE", "ROOM", "ADMIN", "INVITE", "SYSTEM"] },
+        "roomId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "senderUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "title", "body", "kind", "read", "senderUid", "createdAt"]
+    },
+    "VaultConfig": {
+      "title": "VaultConfig",
+      "description": "Owner passkey configuration document.",
+      "type": "object",
+      "properties": {
+        "ownerName": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerName", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": "AdminRecord", "description": "Owner/admin privilege documents" },
+    "/profiles/{uid}": { "schema": "UserProfile", "description": "Public non-PII squad profiles" },
+    "/secrets/{uid}": { "schema": "UserSecret", "description": "Private credentials and user preferences" },
+    "/invites/{codeId}": { "schema": "InviteCode", "description": "Owner-generated BOSTON invite passkeys" },
+    "/rooms/{roomId}": { "schema": "ChatRoom", "description": "Public and private chat rooms" },
+    "/rooms/{roomId}/messages/{messageId}": { "schema": "EncryptedMessage", "description": "E2EE encrypted messages" },
+    "/notifications/{uid}/items/{notifId}": { "schema": "NotificationItem", "description": "User real-time notification feed" },
+    "/vault_config/{docId}": { "schema": "VaultConfig", "description": "Owner vault settings" }
+  }
+}

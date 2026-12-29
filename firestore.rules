@@ -1,0 +1,332 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwnerEmail() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'sunil.msc1974@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedOwnerEmail() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidAccent(accent) {
+      return accent in ['CRIMSON', 'VIOLET', 'CYAN', 'LIME', 'AMBER'];
+    }
+
+    function isValidRole(role) {
+      return role in ['OWNER', 'MOD', 'MEMBER'];
+    }
+
+    function isValidProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 40 &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 200)) &&
+        (!('avatarPreset' in data) || (data.avatarPreset is int && data.avatarPreset >= 0 && data.avatarPreset <= 5)) &&
+        (!('avatarThumbBase64' in data) || (data.avatarThumbBase64 is string && data.avatarThumbBase64.size() <= 200000)) &&
+        isValidAccent(data.accentTheme) &&
+        isValidRole(data.role) &&
+        (!('onlineStatus' in data) || (data.onlineStatus is string && data.onlineStatus.size() <= 40)) &&
+        (!('inviteCodeUsed' in data) || (data.inviteCodeUsed is string && data.inviteCodeUsed.size() <= 64)) &&
+        data.banned is bool &&
+        data.vaultReady is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSecret(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256)) &&
+        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 128)) &&
+        data.darkMode is bool &&
+        data.notificationsEnabled is bool &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvite(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 40 &&
+        data.label is string && data.label.size() <= 80 &&
+        data.active is bool &&
+        data.redeemedByUid is string && data.redeemedByUid.size() <= 128 &&
+        data.redeemedByName is string && data.redeemedByName.size() <= 40 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidIntList(val, maxSize) {
+      return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is int);
+    }
+
+    function isValidRoom(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        data.privacy in ['PUBLIC', 'PRIVATE'] &&
+        data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128 &&
+        data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 40 &&
+        (!('roomKeySeed' in data) || (data.roomKeySeed is string && data.roomKeySeed.size() <= 256)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256)) &&
+        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 128)) &&
+        isValidStringList(data.participantUids, 100) &&
+        isValidStringList(data.participantNames, 100) &&
+        isValidStringList(data.moderatorUids, 50) &&
+        isValidStringList(data.bannedUids, 100) &&
+        (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 280)) &&
+        (!('slowModeSec' in data) || (data.slowModeSec is int && data.slowModeSec >= 0 && data.slowModeSec <= 300)) &&
+        (!('lastMessagePreview' in data) || (data.lastMessagePreview is string && data.lastMessagePreview.size() <= 160)) &&
+        (!('messageCount' in data) || (data.messageCount is int && data.messageCount >= 0)) &&
+        isValidAccent(data.accentTheme) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 128 &&
+        data.roomPrivacy in ['PUBLIC', 'PRIVATE'] &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40 &&
+        isValidRole(data.senderRole) &&
+        (!('senderAccent' in data) || (data.senderAccent is string && data.senderAccent.size() <= 24)) &&
+        data.msgType in ['TEXT', 'VOICE', 'IMAGE', 'FILE', 'SYSTEM'] &&
+        data.cipherText is string && data.cipherText.size() >= 1 && data.cipherText.size() <= 750000 &&
+        data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64 &&
+        (!('cipherTag' in data) || (data.cipherTag is string && data.cipherTag.size() <= 64)) &&
+        (!('mediaName' in data) || (data.mediaName is string && data.mediaName.size() <= 160)) &&
+        (!('mediaMime' in data) || (data.mediaMime is string && data.mediaMime.size() <= 100)) &&
+        (!('mediaSizeBytes' in data) || (data.mediaSizeBytes is int && data.mediaSizeBytes >= 0 && data.mediaSizeBytes <= 20000000)) &&
+        (!('voiceDurationMs' in data) || (data.voiceDurationMs is int && data.voiceDurationMs >= 0 && data.voiceDurationMs <= 120000)) &&
+        (!('waveformBars' in data) || isValidIntList(data.waveformBars, 64)) &&
+        isValidStringList(data.memberUids, 100) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 300 &&
+        data.kind in ['MESSAGE', 'ROOM', 'ADMIN', 'INVITE', 'SYSTEM'] &&
+        (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 128)) &&
+        data.read is bool &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidVaultConfig(data) {
+      return data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 60 &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256)) &&
+        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 128)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Admin marker docs
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isVerifiedOwnerEmail() && isValidId(uid) &&
+        incoming().uid is string && incoming().label is string && incoming().label.size() <= 60 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow delete: if isVerifiedOwnerEmail() && isValidId(uid);
+    }
+
+    // Public non-PII squad profiles (no emails, no password hashes)
+    match /profiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(uid) &&
+        incoming().uid == request.auth.uid &&
+        request.auth.uid == uid &&
+        incoming().keys().hasAll(['uid', 'displayName', 'accentTheme', 'role', 'banned', 'vaultReady', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'bio', 'avatarPreset', 'avatarThumbBase64', 'accentTheme', 'role', 'onlineStatus', 'inviteCodeUsed', 'banned', 'vaultReady', 'createdAt', 'updatedAt']) &&
+        isValidProfile(incoming()) &&
+        (isAdmin() || (incoming().role == 'MEMBER' && incoming().banned == false));
+
+      allow update: if isSignedIn() && isValidId(uid) && isValidProfile(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == uid &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().displayName == existing().displayName &&
+          incoming().role == existing().role &&
+          incoming().banned == existing().banned &&
+          incoming().inviteCodeUsed == existing().inviteCodeUsed &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['bio', 'avatarPreset', 'avatarThumbBase64', 'accentTheme', 'onlineStatus', 'vaultReady', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Private credentials & preferences (strict owner/self isolation)
+    match /secrets/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(uid) &&
+        (request.auth.uid == uid || isAdmin()) &&
+        incoming().uid == uid &&
+        incoming().keys().hasAll(['uid', 'darkMode', 'notificationsEnabled', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'passwordHash', 'passwordSalt', 'darkMode', 'notificationsEnabled', 'updatedAt']) &&
+        isValidSecret(incoming());
+
+      allow update: if isSignedIn() && isValidId(uid) && isValidSecret(incoming()) && (
+        isAdmin() || (
+          request.auth.uid == uid &&
+          incoming().uid == existing().uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'passwordHash', 'passwordSalt', 'darkMode', 'notificationsEnabled', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Owner-generated passkey invite codes (e.g. BOSTON_1234)
+    match /invites/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(codeId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll(['code', 'label', 'active', 'redeemedByUid', 'redeemedByName', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['code', 'label', 'active', 'redeemedByUid', 'redeemedByName', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        isValidInvite(incoming());
+
+      allow update: if isSignedIn() && isValidId(codeId) && isValidInvite(incoming()) && (
+        isAdmin() || (
+          existing().active == true &&
+          existing().redeemedByUid == '' &&
+          incoming().active == false &&
+          incoming().redeemedByUid == request.auth.uid &&
+          incoming().code == existing().code &&
+          incoming().label == existing().label &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['active', 'redeemedByUid', 'redeemedByName', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // Public and private rooms: visible to all signed-in users (with participant names)
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidId(roomId) &&
+        incoming().creatorUid == request.auth.uid &&
+        request.auth.uid in incoming().participantUids &&
+        incoming().keys().hasAll(['name', 'privacy', 'creatorUid', 'creatorName', 'participantUids', 'participantNames', 'moderatorUids', 'bannedUids', 'accentTheme', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'description', 'privacy', 'creatorUid', 'creatorName', 'roomKeySeed', 'passwordHash', 'passwordSalt', 'participantUids', 'participantNames', 'moderatorUids', 'bannedUids', 'announcement', 'slowModeSec', 'lastMessagePreview', 'messageCount', 'accentTheme', 'createdAt', 'updatedAt']) &&
+        isValidRoom(incoming());
+
+      allow update: if isSignedIn() && isValidId(roomId) && isValidRoom(incoming()) && (
+        isAdmin() ||
+        (
+          (request.auth.uid == existing().creatorUid || request.auth.uid in existing().moderatorUids) &&
+          incoming().creatorUid == existing().creatorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'privacy', 'roomKeySeed', 'passwordHash', 'passwordSalt', 'participantUids', 'participantNames', 'moderatorUids', 'bannedUids', 'announcement', 'slowModeSec', 'lastMessagePreview', 'messageCount', 'accentTheme', 'updatedAt'])
+        ) ||
+        (
+          !(request.auth.uid in existing().bannedUids) &&
+          incoming().creatorUid == existing().creatorUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'participantNames', 'lastMessagePreview', 'messageCount', 'updatedAt'])
+        )
+      );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && (isAdmin() || request.auth.uid == existing().creatorUid);
+
+      // E2EE messages subcollection (flat denormalized memberUids + roomPrivacy)
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
+          (isAdmin() || existing().roomPrivacy == 'PUBLIC' || request.auth.uid in existing().memberUids);
+
+        allow list: if isSignedIn() &&
+          (isAdmin() || existing().roomPrivacy == 'PUBLIC' || request.auth.uid in existing().memberUids);
+
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
+          incoming().roomId == roomId &&
+          incoming().senderUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['roomId', 'roomPrivacy', 'senderUid', 'senderName', 'senderRole', 'msgType', 'cipherText', 'iv', 'memberUids', 'createdAt']) &&
+          incoming().keys().hasOnly(['roomId', 'roomPrivacy', 'senderUid', 'senderName', 'senderRole', 'senderAccent', 'msgType', 'cipherText', 'iv', 'cipherTag', 'mediaName', 'mediaMime', 'mediaSizeBytes', 'voiceDurationMs', 'waveformBars', 'memberUids', 'createdAt']) &&
+          isValidMessage(incoming());
+
+        allow update: if isSignedIn() && isValidId(roomId) && isValidId(messageId) && isValidMessage(incoming()) && (
+          isAdmin() || (
+            incoming().roomId == existing().roomId &&
+            incoming().senderUid == existing().senderUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids'])
+          )
+        );
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
+          (isAdmin() || existing().senderUid == request.auth.uid);
+      }
+    }
+
+    // Per-user real-time notifications
+    match /notifications/{uid}/items/{notifId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(notifId) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(uid) && isValidId(notifId) &&
+        incoming().targetUid == uid &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().keys().hasAll(['targetUid', 'title', 'body', 'kind', 'read', 'senderUid', 'createdAt']) &&
+        incoming().keys().hasOnly(['targetUid', 'title', 'body', 'kind', 'roomId', 'read', 'senderUid', 'createdAt']) &&
+        isValidNotification(incoming());
+
+      allow update: if isSignedIn() && isValidId(uid) && isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        (request.auth.uid == uid || isAdmin()) &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isSignedIn() && isValidId(uid) && isValidId(notifId) && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Owner vault config (custom passkey name & PBKDF2 password hash)
+    match /vault_config/{docId} {
+      allow get: if isAdmin() && isValidId(docId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId) && isValidVaultConfig(incoming()) &&
+        incoming().keys().hasAll(['ownerName', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerName', 'passwordHash', 'passwordSalt', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+  }
+}
