@@ -211,6 +211,7 @@ class MainViewModel(
         displayName: String,
         inviteCode: String,
         password: String,
+        dob: String,
         accentTheme: AccentTheme,
         avatarPreset: Long,
         bio: String,
@@ -221,6 +222,7 @@ class MainViewModel(
                 displayName = displayName,
                 inviteCode = inviteCode,
                 password = password,
+                dob = dob,
                 accentTheme = accentTheme.name,
                 avatarPreset = avatarPreset,
                 bio = bio,
@@ -235,10 +237,10 @@ class MainViewModel(
         }
     }
 
-    fun completeOwnerSetup(ownerName: String, password: String, accentTheme: AccentTheme) {
+    fun completeOwnerSetup(ownerName: String, password: String, dob: String, accentTheme: AccentTheme) {
         viewModelScope.launch {
             _busy.value = true
-            val res = repository.completeOwnerSetup(ownerName, password, accentTheme.name)
+            val res = repository.completeOwnerSetup(ownerName, password, dob, accentTheme.name)
             _busy.value = false
             res.onSuccess {
                 _vaultUnlocked.value = true
@@ -250,8 +252,14 @@ class MainViewModel(
         }
     }
 
-    fun unlockVault(password: String): Boolean {
+    fun unlockVault(username: String, password: String): Boolean {
+        val prof = _profile.value ?: return false
         val sec = _secret.value ?: return false
+        val cleanUser = username.trim()
+        if (cleanUser.isBlank() || !cleanUser.equals(prof.displayName.trim(), ignoreCase = true)) {
+            showError("Username does not match this account.")
+            return false
+        }
         val ok = if (sec.passwordHash.isBlank()) true else {
             CryptoVault.verifyPassword(password, sec.passwordHash, sec.passwordSalt)
         }

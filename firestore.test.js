@@ -151,6 +151,7 @@ test("Profile creation, immutable displayName, and PII secrets isolation", async
       email: "alice@example.com",
       passwordHash: "hash_abc",
       passwordSalt: "salt_xyz",
+      dob: "2002-05-14",
       darkMode: true,
       notificationsEnabled: true,
       updatedAt: now,

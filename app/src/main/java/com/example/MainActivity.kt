@@ -246,11 +246,11 @@ private fun AuthenticatedBostonApp(
                             busy = busy,
                             bannerMessage = bannerMessage,
                             isErrorBanner = isErrorBanner,
-                            onSubmitMember = { name, code, pw, accent, preset, bio ->
-                                mainViewModel.completeMemberOnboarding(name, code, pw, accent, preset, bio)
+                            onSubmitMember = { name, code, pw, dob, accent, preset, bio ->
+                                mainViewModel.completeMemberOnboarding(name, code, pw, dob, accent, preset, bio)
                             },
-                            onSubmitOwner = { ownerName, pw, accent ->
-                                mainViewModel.completeOwnerSetup(ownerName, pw, accent)
+                            onSubmitOwner = { ownerName, pw, dob, accent ->
+                                mainViewModel.completeOwnerSetup(ownerName, pw, dob, accent)
                             },
                             onSignOut = onSignOut,
                         )
@@ -271,7 +271,7 @@ private fun AuthenticatedBostonApp(
                             displayName = profile!!.displayName,
                             accentTheme = profile!!.accentTheme,
                             errorMessage = bannerMessage,
-                            onUnlock = { pw -> mainViewModel.unlockVault(pw) },
+                            onUnlock = { username, pw -> mainViewModel.unlockVault(username, pw) },
                             onSignOut = onSignOut,
                         )
                     }

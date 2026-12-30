@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -33,19 +34,28 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -276,26 +286,63 @@ fun GoogleAuthScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultOnboardingScreen(
     isVerifiedOwnerEmail: Boolean,
     busy: Boolean,
     bannerMessage: String?,
     isErrorBanner: Boolean,
-    onSubmitMember: (displayName: String, inviteCode: String, password: String, accent: AccentTheme, preset: Long, bio: String) -> Unit,
-    onSubmitOwner: (ownerName: String, password: String, accent: AccentTheme) -> Unit,
+    onSubmitMember: (displayName: String, inviteCode: String, password: String, dob: String, accent: AccentTheme, preset: Long, bio: String) -> Unit,
+    onSubmitOwner: (ownerName: String, password: String, dob: String, accent: AccentTheme) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var isSignUpMode by remember { mutableStateOf(true) }
     var ownerMode by remember { mutableStateOf(isVerifiedOwnerEmail) }
     var displayName by remember { mutableStateOf(if (isVerifiedOwnerEmail) "shreyansh (who_ap)" else "") }
     var inviteCode by remember { mutableStateOf("") }
+    var dob by remember { mutableStateOf("") }
+    var showDobPicker by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var bio by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var localHint by remember { mutableStateOf<String?>(null) }
     var selectedAccent by remember { mutableStateOf(AccentTheme.CRIMSON) }
     var selectedPreset by remember { mutableLongStateOf(0L) }
     val extras = LocalPhonkExtras.current
+
+    if (showDobPicker) {
+        val nowMillis = remember { System.currentTimeMillis() }
+        val pickerState = rememberDatePickerState(
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= nowMillis
+            }
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDobPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val millis = pickerState.selectedDateMillis
+                        if (millis != null) {
+                            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("UTC")
+                            }
+                            dob = fmt.format(Date(millis))
+                        }
+                        showDobPicker = false
+                    },
+                    modifier = Modifier.testTag("dob_confirm_button"),
+                ) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDobPicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -313,9 +360,10 @@ fun VaultOnboardingScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "UNLOCK BOSTON VAULT",
+                text = if (isSignUpMode) "CREATE VAULT ACCOUNT" else "VAULT SIGN IN",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
             )
             BassEqualizerBars(
                 modifier = Modifier
@@ -324,7 +372,38 @@ fun VaultOnboardingScreen(
                 barCount = 14,
             )
 
-            if (isVerifiedOwnerEmail) {
+            // Sign Up / Sign In Switcher
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FilterChip(
+                    selected = isSignUpMode,
+                    onClick = {
+                        isSignUpMode = true
+                        localHint = null
+                    },
+                    label = { Text("SIGN UP") },
+                    leadingIcon = { Icon(Icons.Rounded.Person, null, Modifier.size(18.dp)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("auth_mode_signup_chip"),
+                )
+                FilterChip(
+                    selected = !isSignUpMode,
+                    onClick = {
+                        isSignUpMode = false
+                        localHint = null
+                    },
+                    label = { Text("SIGN IN") },
+                    leadingIcon = { Icon(Icons.Rounded.LockOpen, null, Modifier.size(18.dp)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("auth_mode_signin_chip"),
+                )
+            }
+
+            if (isSignUpMode && isVerifiedOwnerEmail) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -350,8 +429,10 @@ fun VaultOnboardingScreen(
                 }
             }
 
-            if (!bannerMessage.isNullOrBlank()) {
-                val color = if (isErrorBanner) MaterialTheme.colorScheme.error else extras.glowCyan
+            val shownBanner = localHint ?: bannerMessage
+            val shownIsError = if (localHint != null) true else isErrorBanner
+            if (!shownBanner.isNullOrBlank()) {
+                val color = if (shownIsError) MaterialTheme.colorScheme.error else extras.glowCyan
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = color.copy(alpha = 0.14f),
@@ -359,7 +440,7 @@ fun VaultOnboardingScreen(
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Text(
-                        text = bannerMessage,
+                        text = shownBanner,
                         color = color,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp),
@@ -369,126 +450,189 @@ fun VaultOnboardingScreen(
 
             NeonGlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentColor = if (ownerMode) extras.glowPrimary else extras.glowSecondary,
+                accentColor = if (isSignUpMode && ownerMode) extras.glowPrimary else extras.glowSecondary,
             ) {
-                AnimatedContent(targetState = ownerMode, label = "onboarding_mode") { isOwnerTab ->
+                AnimatedContent(
+                    targetState = Pair(isSignUpMode, ownerMode),
+                    label = "onboarding_mode",
+                ) { (signUp, isOwnerTab) ->
                     Column(
                         modifier = Modifier.padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        if (isOwnerTab) {
+                        if (!signUp) {
                             Text(
-                                text = "Host Command Setup",
+                                text = "Sign In with Username",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = extras.glowPrimary,
+                                color = extras.glowCyan,
                             )
                             Text(
-                                text = "Configure your Owner passkey name and vault password to unlock unlimited BOSTON code generation and global room/member control.",
+                                text = "Returning members sign in with their permanent username and vault password. No Boston profile is linked to this Google account yet.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             OutlinedTextField(
                                 value = displayName,
                                 onValueChange = { displayName = it },
-                                label = { Text("Owner Passkey Name") },
-                                leadingIcon = { Icon(Icons.Rounded.AdminPanelSettings, null) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("owner_name_input"),
-                            )
-                        } else {
-                            Text(
-                                text = "Member Passkey Entry",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = extras.glowSecondary,
-                            )
-                            Text(
-                                text = "Enter the invite code from your host. Your chosen name is permanently locked after first login (password can be changed later).",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedTextField(
-                                value = inviteCode,
-                                onValueChange = { inviteCode = it.uppercase() },
-                                label = { Text("Host Invite Code (e.g. BOSTON_1234)") },
-                                leadingIcon = { Icon(Icons.Rounded.Key, null) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("invite_code_input"),
-                            )
-                            OutlinedTextField(
-                                value = displayName,
-                                onValueChange = { displayName = it },
-                                label = { Text("Permanent Squad Name") },
+                                label = { Text("Username") },
                                 leadingIcon = { Icon(Icons.Rounded.Person, null) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("member_name_input"),
+                                    .testTag("signin_username_input"),
                             )
                             OutlinedTextField(
-                                value = bio,
-                                onValueChange = { bio = it },
-                                label = { Text("Short Status / Bio (optional)") },
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text("Password") },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, null) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password visibility"
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("signin_password_input"),
                             )
-                        }
+                            Button(
+                                onClick = {
+                                    localHint = "No vault account is linked to this Google login yet. Tap Sign Up to create your username, DOB & password, or switch Google account below."
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("onboarding_signin_button"),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Rounded.LockOpen, null)
+                                Spacer(Modifier.size(8.dp))
+                                Text("SIGN IN", style = MaterialTheme.typography.labelLarge)
+                            }
+                            TextButton(
+                                onClick = {
+                                    isSignUpMode = true
+                                    localHint = null
+                                },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) {
+                                Text("New here? Go to Sign Up")
+                            }
+                        } else {
+                            if (isOwnerTab) {
+                                Text(
+                                    text = "Host Command Sign Up",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = extras.glowPrimary,
+                                )
+                                Text(
+                                    text = "Set your Owner username, Date of Birth, and password to unlock unlimited BOSTON code generation and global room/member control.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = displayName,
+                                    onValueChange = { displayName = it },
+                                    label = { Text("Owner Username") },
+                                    leadingIcon = { Icon(Icons.Rounded.AdminPanelSettings, null) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("owner_name_input"),
+                                )
+                            } else {
+                                Text(
+                                    text = "Member Sign Up",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = extras.glowSecondary,
+                                )
+                                Text(
+                                    text = "Create your account with your host invite code, username, Date of Birth, and password. Your username is locked after sign up.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedTextField(
+                                    value = inviteCode,
+                                    onValueChange = { inviteCode = it.uppercase() },
+                                    label = { Text("Host Invite Code (e.g. BOSTON_1234)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Key, null) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("invite_code_input"),
+                                )
+                                OutlinedTextField(
+                                    value = displayName,
+                                    onValueChange = { displayName = it },
+                                    label = { Text("Username (permanent)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("member_name_input"),
+                                )
+                            }
 
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("Vault Password (min 4 chars)") },
-                            leadingIcon = { Icon(Icons.Rounded.Lock, null) },
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    Icon(
-                                        if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = "Toggle password visibility"
-                                    )
-                                }
-                            },
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("vault_password_input"),
-                        )
-
-                        Text(
-                            text = "NEON ACCENT",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            AccentTheme.entries.forEach { accent ->
-                                val selected = accent == selectedAccent
+                            // Date of Birth picker field (stored privately in secrets/{uid})
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = dob,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Date of Birth (YYYY-MM-DD)") },
+                                    placeholder = { Text("Tap to pick your DOB") },
+                                    leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("dob_input"),
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable { selectedAccent = accent },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(if (selected) 34.dp else 24.dp)
-                                            .clip(CircleShape)
-                                            .background(accent.primary),
-                                    )
-                                }
+                                        .matchParentSize()
+                                        .clickable { showDobPicker = true }
+                                )
                             }
-                        }
 
-                        if (!isOwnerTab) {
+                            if (!isOwnerTab) {
+                                OutlinedTextField(
+                                    value = bio,
+                                    onValueChange = { bio = it },
+                                    label = { Text("Short Status / Bio (optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text("Password (min 4 chars)") },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, null) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password visibility"
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("vault_password_input"),
+                            )
+
                             Text(
-                                text = "AVATAR EMBLEM",
+                                text = "NEON ACCENT",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -496,49 +640,84 @@ fun VaultOnboardingScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                (0L..5L).forEach { idx ->
+                                AccentTheme.entries.forEach { accent ->
+                                    val selected = accent == selectedAccent
                                     Box(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .clickable { selectedPreset = idx },
+                                            .clickable { selectedAccent = accent },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        PhonkAvatar(
-                                            name = "P$idx",
-                                            presetIndex = idx,
-                                            accentTheme = selectedAccent.name,
-                                            size = if (selectedPreset == idx) 40.dp else 32.dp,
+                                        Box(
+                                            modifier = Modifier
+                                                .size(if (selected) 34.dp else 24.dp)
+                                                .clip(CircleShape)
+                                                .background(accent.primary),
                                         )
                                     }
                                 }
                             }
-                        }
 
-                        Button(
-                            onClick = {
-                                if (isOwnerTab) {
-                                    onSubmitOwner(displayName, password, selectedAccent)
-                                } else {
-                                    onSubmitMember(displayName, inviteCode, password, selectedAccent, selectedPreset, bio)
-                                }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("onboarding_submit_button"),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.LockOpen, null)
-                                Spacer(Modifier.size(8.dp))
+                            if (!isOwnerTab) {
                                 Text(
-                                    text = if (isOwnerTab) "INITIALIZE OWNER VAULT" else "REDEEM CODE & ENTER",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "AVATAR EMBLEM",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    (0L..5L).forEach { idx ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .clickable { selectedPreset = idx },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            PhonkAvatar(
+                                                name = "P$idx",
+                                                presetIndex = idx,
+                                                accentTheme = selectedAccent.name,
+                                                size = if (selectedPreset == idx) 40.dp else 32.dp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (dob.isBlank()) {
+                                        localHint = "Please select your Date of Birth before continuing."
+                                    } else {
+                                        localHint = null
+                                        if (isOwnerTab) {
+                                            onSubmitOwner(displayName, password, dob, selectedAccent)
+                                        } else {
+                                            onSubmitMember(displayName, inviteCode, password, dob, selectedAccent, selectedPreset, bio)
+                                        }
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("onboarding_submit_button"),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.LockOpen, null)
+                                    Spacer(Modifier.size(8.dp))
+                                    Text(
+                                        text = if (isOwnerTab) "CREATE OWNER VAULT" else "SIGN UP & ENTER",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
                             }
                         }
                     }
@@ -560,10 +739,11 @@ fun VaultLockScreen(
     displayName: String,
     accentTheme: String,
     errorMessage: String?,
-    onUnlock: (String) -> Unit,
+    onUnlock: (username: String, password: String) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var username by remember(displayName) { mutableStateOf(displayName) }
     var password by remember { mutableStateOf("") }
     var visible by remember { mutableStateOf(false) }
 
@@ -577,6 +757,7 @@ fun VaultLockScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -585,11 +766,11 @@ fun VaultLockScreen(
                 PhonkAvatar(name = displayName, accentTheme = accentTheme, size = 72.dp)
             }
             Text(
-                text = displayName.uppercase(),
+                text = "VAULT SIGN IN",
                 style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                text = "Enter your vault password to decrypt active rooms.",
+                text = "Enter your username and password to unlock live cloud chat.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -599,12 +780,23 @@ fun VaultLockScreen(
                     text = errorMessage,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
                 )
             }
             OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Username") },
+                leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("unlock_username_input"),
+            )
+            OutlinedTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("Vault Password") },
+                label = { Text("Password") },
                 leadingIcon = { Icon(Icons.Rounded.Lock, null) },
                 trailingIcon = {
                     IconButton(onClick = { visible = !visible }) {
@@ -612,25 +804,26 @@ fun VaultLockScreen(
                     }
                 },
                 visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("unlock_password_input"),
             )
             Button(
-                onClick = { onUnlock(password) },
+                onClick = { onUnlock(username, password) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .testTag("unlock_vault_button"),
             ) {
-                Text("UNLOCK VAULT", style = MaterialTheme.typography.labelLarge)
+                Text("SIGN IN TO VAULT", style = MaterialTheme.typography.labelLarge)
             }
             OutlinedButton(
                 onClick = onSignOut,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Sign Out")
+                Text("Switch Google Account")
             }
         }
     }

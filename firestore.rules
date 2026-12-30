@@ -62,6 +62,7 @@ service cloud.firestore {
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256)) &&
         (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 128)) &&
+        (!('dob' in data) || (data.dob is string && data.dob.size() <= 16)) &&
         data.darkMode is bool &&
         data.notificationsEnabled is bool &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -194,14 +195,14 @@ service cloud.firestore {
         (request.auth.uid == uid || isAdmin()) &&
         incoming().uid == uid &&
         incoming().keys().hasAll(['uid', 'darkMode', 'notificationsEnabled', 'updatedAt']) &&
-        incoming().keys().hasOnly(['uid', 'email', 'passwordHash', 'passwordSalt', 'darkMode', 'notificationsEnabled', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'passwordHash', 'passwordSalt', 'dob', 'darkMode', 'notificationsEnabled', 'updatedAt']) &&
         isValidSecret(incoming());
 
       allow update: if isSignedIn() && isValidId(uid) && isValidSecret(incoming()) && (
         isAdmin() || (
           request.auth.uid == uid &&
           incoming().uid == existing().uid &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'passwordHash', 'passwordSalt', 'darkMode', 'notificationsEnabled', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'passwordHash', 'passwordSalt', 'dob', 'darkMode', 'notificationsEnabled', 'updatedAt'])
         )
       );
 

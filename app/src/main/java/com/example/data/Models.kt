@@ -65,6 +65,7 @@ data class UserSecret(
     val email: String = "",
     val passwordHash: String = "",
     val passwordSalt: String = "",
+    val dob: String = "",
     val darkMode: Boolean = true,
     val notificationsEnabled: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null,

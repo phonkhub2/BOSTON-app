@@ -41,6 +41,7 @@
         "email": { "type": "string" },
         "passwordHash": { "type": "string" },
         "passwordSalt": { "type": "string" },
+        "dob": { "type": "string", "description": "Date of birth (YYYY-MM-DD), private PII" },
         "darkMode": { "type": "boolean" },
         "notificationsEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }

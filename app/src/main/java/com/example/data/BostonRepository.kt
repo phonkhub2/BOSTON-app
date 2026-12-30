@@ -74,6 +74,7 @@ class BostonRepository(
         displayName: String,
         inviteCode: String,
         password: String,
+        dob: String,
         accentTheme: String,
         avatarPreset: Long,
         bio: String,
@@ -81,7 +82,11 @@ class BostonRepository(
         val uid = requireUserId()
         val email = auth.currentUser?.email.orEmpty()
         val cleanName = displayName.trim().take(40)
-        require(cleanName.length >= 2) { "Name must be at least 2 characters." }
+        val cleanDob = dob.trim().take(16)
+        require(cleanName.length >= 2) { "Username must be at least 2 characters." }
+        require(cleanDob.length == 10 && Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(cleanDob)) {
+            "Select a valid Date of Birth (YYYY-MM-DD)."
+        }
         require(password.length >= 4) { "Password must be at least 4 characters." }
 
         val cleanCode = inviteCode.trim().uppercase().replace(Regex("[^A-Z0-9_\\-]"), "")
@@ -133,6 +138,7 @@ class BostonRepository(
                 "email" to email,
                 "passwordHash" to pwRecord.hash,
                 "passwordSalt" to pwRecord.salt,
+                "dob" to cleanDob,
                 "darkMode" to true,
                 "notificationsEnabled" to true,
                 "updatedAt" to FieldValue.serverTimestamp(),
@@ -144,6 +150,7 @@ class BostonRepository(
     suspend fun completeOwnerSetup(
         ownerPasskeyName: String,
         password: String,
+        dob: String,
         accentTheme: String,
     ): Result<Unit> = runCatchingFirestore(OperationType.CREATE, "vault_config/owner") {
         val uid = requireUserId()
@@ -151,7 +158,11 @@ class BostonRepository(
             throw IllegalStateException("Only the verified owner Google account can claim owner privileges.")
         }
         val cleanName = ownerPasskeyName.trim().take(40)
-        require(cleanName.length >= 2) { "Owner passkey name must be at least 2 characters." }
+        val cleanDob = dob.trim().take(16)
+        require(cleanName.length >= 2) { "Owner username must be at least 2 characters." }
+        require(cleanDob.length == 10 && Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(cleanDob)) {
+            "Select a valid Date of Birth (YYYY-MM-DD)."
+        }
         require(password.length >= 4) { "Password must be at least 4 characters." }
 
         val email = auth.currentUser?.email.orEmpty()
@@ -198,6 +209,7 @@ class BostonRepository(
                 "email" to email,
                 "passwordHash" to pwRecord.hash,
                 "passwordSalt" to pwRecord.salt,
+                "dob" to cleanDob,
                 "darkMode" to true,
                 "notificationsEnabled" to true,
                 "updatedAt" to FieldValue.serverTimestamp(),
