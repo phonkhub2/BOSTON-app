@@ -95,6 +95,10 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
+    if (clientId.isBlank() || clientId.contains("placeholder", ignoreCase = true)) {
+        onAuthError("Google Sign-In is misconfigured (placeholder Web Client ID). Rebuild using google-services.json.")
+        return
+    }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
@@ -111,7 +115,15 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = e.errorMessage?.toString().orEmpty().ifBlank { e.message.orEmpty() }
+            val lower = detail.lowercase()
+            val isConfigError = "developer" in lower || "28444" in lower || "sha" in lower ||
+                "10:" in lower || "16:" in lower || "cannot find a matching" in lower
+            if (isConfigError) {
+                onAuthError("Google Sign-In rejected this APK's SHA-1 or OAuth config. ($detail)")
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
