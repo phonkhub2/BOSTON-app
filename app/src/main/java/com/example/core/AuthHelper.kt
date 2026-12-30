@@ -23,6 +23,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -83,7 +84,8 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
-    onAuthCancelled: () -> Unit = {},
+    onAuthCancelled: (String?) -> Unit = {},
+    onStatusChange: (String) -> Unit = {},
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
@@ -103,32 +105,40 @@ fun onGoogleSignInClicked(
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
+    val clientHint = clientId.take(18) + "…"
+    onStatusChange("Waiting for Google account…")
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val result = credentialManager.getCredential(activity, request)
+            val cred = result.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                onStatusChange("Verifying with Firebase…")
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeout(30_000L) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type returned.")
+                onAuthError("Unexpected credential type: ${cred.type} (client: $clientHint)")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
             val detail = e.errorMessage?.toString().orEmpty().ifBlank { e.message.orEmpty() }
             val lower = detail.lowercase()
             val isConfigError = "developer" in lower || "28444" in lower || "sha" in lower ||
-                "10:" in lower || "16:" in lower || "cannot find a matching" in lower
+                "10:" in lower || "16:" in lower || "cannot find a matching" in lower ||
+                "reauth" in lower || "misconfig" in lower || "credential" in lower
             if (isConfigError) {
-                onAuthError("Google Sign-In rejected this APK's SHA-1 or OAuth config. ($detail)")
+                onAuthError("Google Sign-In rejected this APK's SHA-1 or OAuth config.\n$detail\n(client: $clientHint)")
             } else {
-                onAuthCancelled()
+                onAuthCancelled(detail.ifBlank { null })
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed.")
+            val type = e::class.java.simpleName
+            onAuthError("$type: ${e.localizedMessage ?: "Sign in failed."}\n(client: $clientHint)")
         }
     }
 }

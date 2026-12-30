@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -85,6 +86,7 @@ fun GoogleAuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val extras = LocalPhonkExtras.current
     val previewBg = if (LocalInspectionMode.current) painterResource(R.drawable.img_vault_gate_1798376722177) else null
@@ -193,12 +195,14 @@ fun GoogleAuthScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(
-                                text = errorMsg.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.padding(10.dp),
-                            )
+                            SelectionContainer {
+                                Text(
+                                    text = errorMsg.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(10.dp),
+                                )
+                            }
                         }
                     }
 
@@ -206,19 +210,29 @@ fun GoogleAuthScreen(
                         onClick = {
                             isLoading = true
                             errorMsg = null
+                            statusMsg = "Opening Google Sign-In…"
                             onGoogleSignInClicked(
                                 context = context,
                                 credentialManager = credentialManager,
                                 scope = scope,
                                 onAuthSuccess = {
                                     isLoading = false
+                                    statusMsg = null
                                     onAuthSuccess()
                                 },
                                 onAuthError = { msg ->
                                     isLoading = false
+                                    statusMsg = null
                                     errorMsg = msg
                                 },
-                                onAuthCancelled = { isLoading = false },
+                                onAuthCancelled = { detail ->
+                                    isLoading = false
+                                    statusMsg = null
+                                    if (!detail.isNullOrBlank()) {
+                                        errorMsg = "Sign-in cancelled: $detail"
+                                    }
+                                },
+                                onStatusChange = { statusMsg = it },
                             )
                         },
                         enabled = !isLoading,
@@ -231,9 +245,14 @@ fun GoogleAuthScreen(
                     ) {
                         if (isLoading) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(20.dp),
                                 color = Color.White,
                                 strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Text(
+                                text = statusMsg ?: "SIGNING IN…",
+                                style = MaterialTheme.typography.labelLarge,
                             )
                         } else {
                             Icon(Icons.Rounded.Security, contentDescription = null)
