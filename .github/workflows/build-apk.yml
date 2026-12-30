@@ -45,6 +45,24 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify app/google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing from the repo! Download it from Firebase Console (Project settings → Your apps → com.aistudio.aishophonk.vrtxqz) and either commit it to app/google-services.json or add it as the GOOGLE_SERVICES_JSON GitHub secret."
+            exit 1
+          fi
+          if ! grep -q '"client_type"[[:space:]]*:[[:space:]]*3' app/google-services.json; then
+            echo "::error::app/google-services.json is missing the Web OAuth client (client_type: 3). Enable Google Sign-In in Firebase Console → Authentication → Sign-in method, then re-download app/google-services.json."
+            exit 1
+          fi
+          echo "Verified app/google-services.json contains client_type 3 (Web Client ID)."
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
