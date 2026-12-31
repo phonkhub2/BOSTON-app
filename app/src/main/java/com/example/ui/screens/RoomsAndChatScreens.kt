@@ -381,6 +381,8 @@ fun LiveChatPane(
     onDeleteMessage: (String) -> Unit,
     onOpenAdminPanel: () -> Unit,
     onRequestUnlockPassword: () -> Unit,
+    liveConnected: Boolean = true,
+    onReconnect: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -420,7 +422,7 @@ fun LiveChatPane(
         }
     }
 
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages.lastOrNull()?.raw?.id, messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
         }
@@ -512,11 +514,39 @@ fun LiveChatPane(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    Text(
-                        text = "${room.participantNames.size} members · AES-256-GCM",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val dotColor = if (liveConnected) extras.glowCyan else MaterialTheme.colorScheme.tertiary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onReconnect)
+                                .padding(vertical = 2.dp, horizontal = 2.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = if (liveConnected) "LIVE" else "SYNC…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = dotColor,
+                            )
+                        }
+                        Text(
+                            text = "· ${room.participantNames.size} members · AES-256",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (bassEnabled) {
                     BassEqualizerBars(

@@ -464,6 +464,8 @@ fun OwnerCommandScreen(
     onDeleteRoom: (String) -> Unit,
     onEditMember: (uid: String, name: String, bio: String, accent: AccentTheme, role: String, banned: Boolean, status: String) -> Unit,
     onDeleteMember: (String) -> Unit,
+    liveConnected: Boolean = true,
+    onReconnect: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -494,11 +496,27 @@ fun OwnerCommandScreen(
                         Icon(Icons.Rounded.AdminPanelSettings, null, tint = extras.glowPrimary)
                         Text("OWNER COMMAND", style = MaterialTheme.typography.headlineMedium, color = extras.glowPrimary)
                     }
-                    Text(
-                        "${invites.size} codes · ${allProfiles.size} members · ${rooms.size} rooms",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = extras.glowCyan,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onReconnect)
+                            .padding(vertical = 2.dp),
+                    ) {
+                        val dotColor = if (liveConnected) extras.glowCyan else MaterialTheme.colorScheme.tertiary
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = "${if (liveConnected) "LIVE" else "SYNC…"} · ${invites.size} codes · ${allProfiles.size} members · ${rooms.size} rooms",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dotColor,
+                        )
+                    }
                 }
                 BassEqualizerBars(modifier = Modifier.size(width = 56.dp, height = 26.dp), barCount = 9)
             }

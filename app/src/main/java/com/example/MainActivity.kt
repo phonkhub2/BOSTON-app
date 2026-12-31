@@ -68,7 +68,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -209,6 +212,18 @@ private fun AuthenticatedBostonApp(
     val bannerMessage by mainViewModel.bannerMessage.collectAsState()
     val isErrorBanner by mainViewModel.isErrorBanner.collectAsState()
     val vaultUnlocked by mainViewModel.vaultUnlocked.collectAsState()
+    val liveConnected by mainViewModel.liveConnected.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                mainViewModel.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -291,6 +306,7 @@ private fun AuthenticatedBostonApp(
                         busy = busy,
                         bannerMessage = bannerMessage,
                         isErrorBanner = isErrorBanner,
+                        liveConnected = liveConnected,
                         currentUserId = currentUserId,
                         onSignOut = onSignOut,
                     )
@@ -315,6 +331,7 @@ private fun MainAdaptiveShell(
     busy: Boolean,
     bannerMessage: String?,
     isErrorBanner: Boolean,
+    liveConnected: Boolean,
     currentUserId: String,
     onSignOut: () -> Unit,
 ) {
@@ -488,6 +505,8 @@ private fun MainAdaptiveShell(
                                                 onDeleteMessage = { mainViewModel.deleteMessage(activeRoom.id, it) },
                                                 onOpenAdminPanel = { adminRoom = activeRoom },
                                                 onRequestUnlockPassword = { passwordRoom = activeRoom },
+                                                liveConnected = liveConnected,
+                                                onReconnect = { mainViewModel.forceReconnectLiveSync() },
                                                 modifier = Modifier.weight(1f),
                                             )
                                         } else {
@@ -537,6 +556,8 @@ private fun MainAdaptiveShell(
                                             onDeleteMessage = { mainViewModel.deleteMessage(activeRoom.id, it) },
                                             onOpenAdminPanel = { adminRoom = activeRoom },
                                             onRequestUnlockPassword = { passwordRoom = activeRoom },
+                                            liveConnected = liveConnected,
+                                            onReconnect = { mainViewModel.forceReconnectLiveSync() },
                                         )
                                     } else {
                                         RoomsDirectoryPane(
@@ -606,6 +627,8 @@ private fun MainAdaptiveShell(
                                         mainViewModel.ownerEditMember(uid, name, bio, accent, role, banned, status)
                                     },
                                     onDeleteMember = { uid -> mainViewModel.ownerDeleteMember(uid) },
+                                    liveConnected = liveConnected,
+                                    onReconnect = { mainViewModel.forceReconnectLiveSync() },
                                 )
                             }
                         }

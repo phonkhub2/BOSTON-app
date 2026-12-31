@@ -24,11 +24,12 @@ import com.example.ui.theme.AccentTheme
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -85,10 +86,19 @@ class MainViewModel(
     private val _vaultUnlocked = MutableStateFlow(false)
     val vaultUnlocked: StateFlow<Boolean> = _vaultUnlocked.asStateFlow()
 
+    private val _liveConnected = MutableStateFlow(true)
+    val liveConnected: StateFlow<Boolean> = _liveConnected.asStateFlow()
+
     // In-memory unlocked room keys (private room passphrase entered this session)
     private val unlockedRoomSecrets = mutableMapOf<String, String>()
-    private var messageJob: Job? = null
+    private var profileJob: Job? = null
+    private var secretJob: Job? = null
+    private var allProfilesJob: Job? = null
+    private var roomsJob: Job? = null
+    private var notificationsJob: Job? = null
     private var invitesJob: Job? = null
+    private var messageJob: Job? = null
+    private var lastObservedMessagesAsOwner: Boolean? = null
     private val seenNotifIds = mutableSetOf<String>()
 
     val isEmailVerifiedOwner: Boolean
@@ -101,77 +111,146 @@ class MainViewModel(
         startObservers()
     }
 
+    private fun findFirestoreException(error: Throwable): FirebaseFirestoreException? =
+        generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+
+    private fun <T> observeLive(
+        label: String,
+        flowProvider: () -> Flow<T>,
+        onValue: suspend (T) -> Unit,
+    ): Job = viewModelScope.launch {
+        var attempt = 0
+        while (true) {
+            try {
+                flowProvider().collect { value ->
+                    attempt = 0
+                    _liveConnected.value = true
+                    onValue(value)
+                }
+                // Firestore snapshots() shouldn't terminate unless cancelled; exit if it ended cleanly.
+                break
+            } catch (e: CancellationException) {
+                val fs = findFirestoreException(e)
+                if (fs == null) throw e // pure coroutine cancellation (sign-out / ViewModel cleared)
+                _liveConnected.value = false
+                Log.w(TAG, "Stream [$label] interrupted (${fs.code}): ${fs.message} — retrying", fs)
+            } catch (e: Exception) {
+                _liveConnected.value = false
+                Log.w(TAG, "Stream [$label] failed: ${e.message} — retrying", e)
+            }
+            attempt++
+            val backoffMs = (1_500L * attempt.coerceAtMost(4)).coerceAtMost(6_000L)
+            delay(backoffMs)
+        }
+    }
+
     private fun startObservers() {
-        viewModelScope.launch {
-            repository.observeMyProfile(currentUserId)
-                .catch { e -> unwrapFirestoreOrThrow(e, "profile") }
-                .collect { prof ->
-                    _profile.value = prof
-                    _profileLoaded.value = true
-                    if (prof != null) {
-                        val accent = AccentTheme.fromRaw(prof.accentTheme)
-                        prefsStore.setAccentTheme(accent)
-                        if (prof.role == MemberRole.OWNER.name || isEmailVerifiedOwner) {
-                            startInvitesObserver()
-                        }
-                    } else if (isEmailVerifiedOwner) {
+        if (profileJob?.isActive != true) {
+            profileJob = observeLive(
+                label = "profile",
+                flowProvider = { repository.observeMyProfile(currentUserId) },
+            ) { prof ->
+                val wasOwner = isOwner
+                _profile.value = prof
+                _profileLoaded.value = true
+                if (prof != null) {
+                    val accent = AccentTheme.fromRaw(prof.accentTheme)
+                    prefsStore.setAccentTheme(accent)
+                    if (prof.role == MemberRole.OWNER.name || isEmailVerifiedOwner) {
                         startInvitesObserver()
                     }
+                } else if (isEmailVerifiedOwner) {
+                    startInvitesObserver()
                 }
-        }
-        viewModelScope.launch {
-            repository.observeMySecret(currentUserId)
-                .catch { e -> unwrapFirestoreOrThrow(e, "secret") }
-                .collect { sec ->
-                    _secret.value = sec
-                    if (sec != null) {
-                        prefsStore.setDarkMode(sec.darkMode)
-                        prefsStore.setNotificationsEnabled(sec.notificationsEnabled)
-                    }
+                // If owner role just arrived while a room is open, re-attach messages with full owner query
+                val activeId = _activeRoomId.value
+                if (!wasOwner && isOwner && activeId != null) {
+                    _rooms.value.firstOrNull { it.id == activeId }?.let { openRoom(it) }
                 }
+            }
         }
-        viewModelScope.launch {
-            repository.observeAllProfiles(currentUserId)
-                .catch { e -> unwrapFirestoreOrThrow(e, "allProfiles") }
-                .collect { _allProfiles.value = it }
-        }
-        viewModelScope.launch {
-            repository.observeRooms(currentUserId)
-                .catch { e -> unwrapFirestoreOrThrow(e, "rooms") }
-                .collect { list ->
-                    _rooms.value = list
-                    val active = _activeRoomId.value
-                    if (active != null && list.none { it.id == active }) {
-                        _activeRoomId.value = null
-                        _messages.value = emptyList()
-                    }
+        if (secretJob?.isActive != true) {
+            secretJob = observeLive(
+                label = "secret",
+                flowProvider = { repository.observeMySecret(currentUserId) },
+            ) { sec ->
+                _secret.value = sec
+                if (sec != null) {
+                    prefsStore.setDarkMode(sec.darkMode)
+                    prefsStore.setNotificationsEnabled(sec.notificationsEnabled)
                 }
+            }
         }
-        viewModelScope.launch {
-            repository.observeNotifications(currentUserId)
-                .catch { e -> unwrapFirestoreOrThrow(e, "notifications") }
-                .collect { items ->
-                    _notifications.value = items
+        if (allProfilesJob?.isActive != true) {
+            allProfilesJob = observeLive(
+                label = "allProfiles",
+                flowProvider = { repository.observeAllProfiles(currentUserId) },
+            ) { _allProfiles.value = it }
+        }
+        if (roomsJob?.isActive != true) {
+            roomsJob = observeLive(
+                label = "rooms",
+                flowProvider = { repository.observeRooms(currentUserId) },
+            ) { list ->
+                _rooms.value = list
+                val active = _activeRoomId.value
+                if (active != null && list.none { it.id == active }) {
+                    _activeRoomId.value = null
+                    messageJob?.cancel()
+                    messageJob = null
+                    _messages.value = emptyList()
                 }
+            }
+        }
+        if (notificationsJob?.isActive != true) {
+            notificationsJob = observeLive(
+                label = "notifications",
+                flowProvider = { repository.observeNotifications(currentUserId) },
+            ) { items ->
+                _notifications.value = items
+            }
         }
     }
 
     private fun startInvitesObserver() {
-        if (invitesJob != null) return
-        invitesJob = viewModelScope.launch {
-            repository.observeInvites(currentUserId)
-                .catch { e -> unwrapFirestoreOrThrow(e, "invites") }
-                .collect { _invites.value = it }
+        if (invitesJob?.isActive == true) return
+        invitesJob = observeLive(
+            label = "invites",
+            flowProvider = { repository.observeInvites(currentUserId) },
+        ) { _invites.value = it }
+    }
+
+    fun onAppResumed() {
+        viewModelScope.launch {
+            repository.ensureNetworkEnabled()
+            startObservers()
+            if (isOwner) startInvitesObserver()
+            val activeId = _activeRoomId.value
+            if (activeId != null && (messageJob?.isActive != true || lastObservedMessagesAsOwner != isOwner)) {
+                _rooms.value.firstOrNull { it.id == activeId }?.let { openRoom(it) }
+            }
         }
     }
 
-    private fun unwrapFirestoreOrThrow(error: Throwable, label: String) {
-        val fs = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (fs == null && error is CancellationException) throw error
-        val root = fs ?: error
-        Log.w(TAG, "Stream error ($label): ${root.message}", root)
+    fun forceReconnectLiveSync() {
+        viewModelScope.launch {
+            _liveConnected.value = false
+            repository.ensureNetworkEnabled()
+            profileJob?.cancel(); profileJob = null
+            secretJob?.cancel(); secretJob = null
+            allProfilesJob?.cancel(); allProfilesJob = null
+            roomsJob?.cancel(); roomsJob = null
+            notificationsJob?.cancel(); notificationsJob = null
+            invitesJob?.cancel(); invitesJob = null
+            startObservers()
+            if (isOwner) startInvitesObserver()
+            val activeId = _activeRoomId.value
+            if (activeId != null) {
+                _rooms.value.firstOrNull { it.id == activeId }?.let { openRoom(it) }
+            }
+        }
     }
 
     fun triggerLocalNotificationsIfNew(context: Context, items: List<NotificationItem>) {
@@ -410,15 +489,18 @@ class MainViewModel(
     }
 
     fun openRoom(room: ChatRoom) {
-        _activeRoomId.value = room.id
+        val freshRoom = _rooms.value.firstOrNull { it.id == room.id } ?: room
+        _activeRoomId.value = freshRoom.id
         messageJob?.cancel()
-        messageJob = viewModelScope.launch {
-            repository.observeRoomMessages(room, currentUserId, isOwner)
-                .catch { e -> unwrapFirestoreOrThrow(e, "messages:${room.id}") }
-                .collect { rawList ->
-                    val secretKey = roomSecretFor(room)
-                    _messages.value = rawList.map { msg -> decryptMessage(msg, secretKey, room) }
-                }
+        val useOwnerQuery = isOwner
+        lastObservedMessagesAsOwner = useOwnerQuery
+        messageJob = observeLive(
+            label = "messages:${freshRoom.id}",
+            flowProvider = { repository.observeRoomMessages(freshRoom, currentUserId, useOwnerQuery) },
+        ) { rawList ->
+            val currentRoom = _rooms.value.firstOrNull { it.id == freshRoom.id } ?: freshRoom
+            val secretKey = roomSecretFor(currentRoom)
+            _messages.value = rawList.map { msg -> decryptMessage(msg, secretKey, currentRoom) }
         }
     }
 
@@ -426,6 +508,7 @@ class MainViewModel(
         _activeRoomId.value = null
         messageJob?.cancel()
         messageJob = null
+        lastObservedMessagesAsOwner = null
         _messages.value = emptyList()
     }
 
@@ -457,18 +540,19 @@ class MainViewModel(
 
     fun sendTextMessage(room: ChatRoom, text: String) {
         val prof = _profile.value ?: return
+        val freshRoom = _rooms.value.firstOrNull { it.id == room.id } ?: room
         val clean = text.trim()
         if (clean.isEmpty()) return
-        val secretKey = roomSecretFor(room)
-        if (room.privacy == RoomPrivacy.PRIVATE.name && secretKey.isBlank()) {
+        val secretKey = roomSecretFor(freshRoom)
+        if (freshRoom.privacy == RoomPrivacy.PRIVATE.name && secretKey.isBlank()) {
             showError("Unlock this private room with its password before sending encrypted messages.")
             return
         }
         viewModelScope.launch {
-            val enc = CryptoVault.encryptText(clean, secretKey, room.id)
+            val enc = CryptoVault.encryptText(clean, secretKey, freshRoom.id)
             val preview = clean.take(40)
             val res = repository.sendEncryptedMessage(
-                room = room,
+                room = freshRoom,
                 senderProfile = prof,
                 msgType = MessageKind.TEXT,
                 cipherText = enc.cipherText,
@@ -477,7 +561,7 @@ class MainViewModel(
                 previewLabel = "Encrypted message",
             )
             res.onFailure { showError(it.message ?: "Failed to send message.") }
-            if (res.isSuccess && room.privacy == RoomPrivacy.PUBLIC.name) {
+            if (res.isSuccess && freshRoom.privacy == RoomPrivacy.PUBLIC.name) {
                 Log.d(TAG, "Sent E2EE message (${preview.length} chars)")
             }
         }
@@ -485,19 +569,20 @@ class MainViewModel(
 
     fun sendVoiceNote(room: ChatRoom, bytes: ByteArray, durationMs: Long, waveformBars: List<Int>) {
         val prof = _profile.value ?: return
+        val freshRoom = _rooms.value.firstOrNull { it.id == room.id } ?: room
         if (bytes.size > 450_000) {
             showError("Voice note too large (max ~25s).")
             return
         }
-        val secretKey = roomSecretFor(room)
-        if (room.privacy == RoomPrivacy.PRIVATE.name && secretKey.isBlank()) {
+        val secretKey = roomSecretFor(freshRoom)
+        if (freshRoom.privacy == RoomPrivacy.PRIVATE.name && secretKey.isBlank()) {
             showError("Unlock this private room with its password first.")
             return
         }
         viewModelScope.launch {
-            val enc = CryptoVault.encryptBytes(bytes, secretKey, room.id)
+            val enc = CryptoVault.encryptBytes(bytes, secretKey, freshRoom.id)
             val res = repository.sendEncryptedMessage(
-                room = room,
+                room = freshRoom,
                 senderProfile = prof,
                 msgType = MessageKind.VOICE,
                 cipherText = enc.cipherText,
@@ -522,19 +607,20 @@ class MainViewModel(
         kind: MessageKind,
     ) {
         val prof = _profile.value ?: return
+        val freshRoom = _rooms.value.firstOrNull { it.id == room.id } ?: room
         if (bytes.size > 450_000) {
             showError("File must be under 450 KB for inline E2EE sync.")
             return
         }
-        val secretKey = roomSecretFor(room)
-        if (room.privacy == RoomPrivacy.PRIVATE.name && secretKey.isBlank()) {
+        val secretKey = roomSecretFor(freshRoom)
+        if (freshRoom.privacy == RoomPrivacy.PRIVATE.name && secretKey.isBlank()) {
             showError("Unlock this private room with its password first.")
             return
         }
         viewModelScope.launch {
-            val enc = CryptoVault.encryptBytes(bytes, secretKey, room.id)
+            val enc = CryptoVault.encryptBytes(bytes, secretKey, freshRoom.id)
             val res = repository.sendEncryptedMessage(
-                room = room,
+                room = freshRoom,
                 senderProfile = prof,
                 msgType = kind,
                 cipherText = enc.cipherText,
@@ -553,6 +639,9 @@ class MainViewModel(
     fun deleteMessage(roomId: String, messageId: String) {
         viewModelScope.launch {
             repository.deleteMessage(roomId, messageId)
+                .onSuccess {
+                    _messages.value = _messages.value.filterNot { it.raw.id == messageId }
+                }
                 .onFailure { showError(it.message ?: "Failed to delete message.") }
         }
     }
@@ -563,6 +652,9 @@ class MainViewModel(
             res.onSuccess {
                 if (!newPassword.isNullOrBlank()) {
                     unlockedRoomSecrets[roomId] = newPassword
+                }
+                _rooms.value = _rooms.value.map { r ->
+                    if (r.id == roomId) r.copy(announcement = announcement.trim(), slowModeSec = slowModeSec.coerceIn(0L, 300L)) else r
                 }
                 showInfo("Room settings updated.")
             }.onFailure { showError(it.message ?: "Update failed.") }
@@ -581,6 +673,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.deleteRoom(roomId)
                 .onSuccess {
+                    _rooms.value = _rooms.value.filterNot { it.id == roomId }
                     if (_activeRoomId.value == roomId) closeActiveRoom()
                     showInfo("Room deleted.")
                 }
@@ -604,6 +697,11 @@ class MainViewModel(
     fun toggleInvite(codeId: String, active: Boolean) {
         viewModelScope.launch {
             repository.setInviteActive(codeId, active)
+                .onSuccess {
+                    _invites.value = _invites.value.map { inv ->
+                        if (inv.id == codeId) inv.copy(active = active) else inv
+                    }
+                }
                 .onFailure { showError(it.message ?: "Failed to update invite.") }
         }
     }
@@ -611,6 +709,10 @@ class MainViewModel(
     fun deleteInvite(codeId: String) {
         viewModelScope.launch {
             repository.deleteInvite(codeId)
+                .onSuccess {
+                    _invites.value = _invites.value.filterNot { it.id == codeId }
+                    showInfo("Invite code deleted.")
+                }
                 .onFailure { showError(it.message ?: "Failed to delete invite.") }
         }
     }
@@ -628,15 +730,31 @@ class MainViewModel(
             _busy.value = true
             val res = repository.ownerUpdateProfile(targetUid, displayName, bio, accentTheme.name, role, banned, onlineStatus)
             _busy.value = false
-            res.onSuccess { showInfo("Updated $displayName.") }
-                .onFailure { showError(it.message ?: "Member update failed.") }
+            res.onSuccess {
+                _allProfiles.value = _allProfiles.value.map { p ->
+                    if (p.uid == targetUid) {
+                        p.copy(
+                            displayName = displayName.trim().take(40),
+                            bio = bio.trim().take(200),
+                            accentTheme = accentTheme.name,
+                            role = role,
+                            banned = banned,
+                            onlineStatus = onlineStatus.trim().take(40),
+                        )
+                    } else p
+                }
+                showInfo("Updated $displayName.")
+            }.onFailure { showError(it.message ?: "Member update failed.") }
         }
     }
 
     fun ownerDeleteMember(targetUid: String) {
         viewModelScope.launch {
             repository.ownerDeleteProfile(targetUid)
-                .onSuccess { showInfo("Member profile removed.") }
+                .onSuccess {
+                    _allProfiles.value = _allProfiles.value.filterNot { it.uid == targetUid }
+                    showInfo("Member profile removed.")
+                }
                 .onFailure { showError(it.message ?: "Delete failed.") }
         }
     }

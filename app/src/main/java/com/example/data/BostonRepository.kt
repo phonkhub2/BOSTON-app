@@ -47,6 +47,16 @@ class BostonRepository(
         return user.isEmailVerified && user.email.equals(OWNER_EMAIL, ignoreCase = true)
     }
 
+    suspend fun ensureNetworkEnabled() {
+        try {
+            db.enableNetwork().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Non-fatal: Firestore SDK will keep retrying automatically
+        }
+    }
+
     // --- Profiles ---
 
     fun observeMyProfile(uid: String): Flow<UserProfile?> =
