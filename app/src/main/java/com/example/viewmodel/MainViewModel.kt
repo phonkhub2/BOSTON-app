@@ -99,6 +99,7 @@ class MainViewModel(
     private var invitesJob: Job? = null
     private var messageJob: Job? = null
     private var lastObservedMessagesAsOwner: Boolean? = null
+    private var pendingOpenRoomId: String? = null
     private val seenNotifIds = mutableSetOf<String>()
 
     val isEmailVerifiedOwner: Boolean
@@ -195,12 +196,22 @@ class MainViewModel(
                 flowProvider = { repository.observeRooms(currentUserId) },
             ) { list ->
                 _rooms.value = list
-                val active = _activeRoomId.value
-                if (active != null && list.none { it.id == active }) {
-                    _activeRoomId.value = null
-                    messageJob?.cancel()
-                    messageJob = null
-                    _messages.value = emptyList()
+                val pendingId = pendingOpenRoomId
+                if (pendingId != null) {
+                    val matched = list.firstOrNull { it.id == pendingId }
+                    if (matched != null) {
+                        pendingOpenRoomId = null
+                        openRoom(matched)
+                    }
+                } else {
+                    val active = _activeRoomId.value
+                    if (active != null && list.none { it.id == active }) {
+                        _activeRoomId.value = null
+                        messageJob?.cancel()
+                        messageJob = null
+                        lastObservedMessagesAsOwner = null
+                        _messages.value = emptyList()
+                    }
                 }
             }
         }
@@ -482,13 +493,16 @@ class MainViewModel(
     fun openRoomById(roomId: String) {
         val room = _rooms.value.firstOrNull { it.id == roomId }
         if (room != null) {
+            pendingOpenRoomId = null
             openRoom(room)
         } else {
+            pendingOpenRoomId = roomId
             _activeRoomId.value = roomId
         }
     }
 
     fun openRoom(room: ChatRoom) {
+        pendingOpenRoomId = null
         val freshRoom = _rooms.value.firstOrNull { it.id == room.id } ?: room
         _activeRoomId.value = freshRoom.id
         messageJob?.cancel()
@@ -505,6 +519,7 @@ class MainViewModel(
     }
 
     fun closeActiveRoom() {
+        pendingOpenRoomId = null
         _activeRoomId.value = null
         messageJob?.cancel()
         messageJob = null
