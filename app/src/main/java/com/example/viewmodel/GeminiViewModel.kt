@@ -4,10 +4,12 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.appCheckProviderStatus
 import com.example.data.GeminiChatMessage
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
@@ -167,12 +170,29 @@ class GeminiViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(GEMINI_TAG, "Gemini generation failed", e)
-                updateBotMessage(botId, e.localizedMessage ?: "Failed to reach Gemini.", streaming = false, error = true)
+                Log.e(GEMINI_TAG, "Gemini generation failed (provider=$appCheckProviderStatus)", e)
+                val baseMsg = e.localizedMessage ?: "Failed to reach Gemini."
+                val finalMsg = if (baseMsg.contains("app check", ignoreCase = true)) {
+                    val tokenDiag = probeAppCheckFailure()
+                    "$baseMsg\n[provider=$appCheckProviderStatus · $tokenDiag]"
+                } else {
+                    baseMsg
+                }
+                updateBotMessage(botId, finalMsg, streaming = false, error = true)
             } finally {
                 _isGenerating.value = false
             }
         }
+    }
+
+    private suspend fun probeAppCheckFailure(): String = try {
+        val result = FirebaseAppCheck.getInstance().getAppCheckToken(false).await()
+        if (result.token.isNotBlank()) "token_issued_but_rejected" else "empty_token"
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val reason = e.message.orEmpty().take(120).ifBlank { e.javaClass.simpleName }
+        "fetch_failed: $reason"
     }
 
     private fun updateBotMessage(id: String, text: String, streaming: Boolean, error: Boolean) {

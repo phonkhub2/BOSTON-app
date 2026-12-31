@@ -18,6 +18,10 @@ private const val KEY_DEBUG_TOKEN_FROM_INTENT = "debug_token_from_intent"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 private const val PENDING_RECAPTCHA_PLACEHOLDER = "recaptcha-site-key-pending-publish"
 
+@Volatile
+var appCheckProviderStatus: String = "uninitialized"
+    private set
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
@@ -44,6 +48,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                appCheckProviderStatus = "debug_intent"
                 Log.d(TAG, "App Check debug secret configured and DebugAppCheckProviderFactory installed.")
                 return
             }
@@ -55,6 +60,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                appCheckProviderStatus = "debug_persisted"
                 Log.d(TAG, "DebugAppCheckProviderFactory installed with persisted harness token.")
                 return
             }
@@ -70,11 +76,13 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
+            appCheckProviderStatus = "debug_fallback_no_key"
             Log.d(TAG, "DebugAppCheckProviderFactory installed.")
         } else {
             installRecaptchaProviderIfAvailable(context)
         }
     } catch (e: Exception) {
+        appCheckProviderStatus = "init_error:${e.javaClass.simpleName}"
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }
@@ -86,17 +94,20 @@ private fun installRecaptchaProviderIfAvailable(context: Context): Boolean {
         context.packageName
     )
     if (resId == 0) {
+        appCheckProviderStatus = "recaptcha_res_missing"
         Log.e(TAG, "recaptcha_site_key string resource not found in package.")
         return false
     }
     val siteKey = context.getString(resId).trim()
     if (siteKey.isEmpty() || siteKey == PENDING_RECAPTCHA_PLACEHOLDER) {
+        appCheckProviderStatus = "recaptcha_key_pending"
         Log.e(TAG, "recaptcha_site_key resource string is blank or pending publish.")
         return false
     }
     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
     )
+    appCheckProviderStatus = "recaptcha_enterprise"
     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
     return true
 }
